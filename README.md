@@ -12,7 +12,7 @@ Draws a real-time astrological wheel using the Swiss Ephemeris — **fully offli
 - Set any date, time and place; the time is read in that place's time zone, including historical DST
 - Defaults to the device's location (falls back to its time zone if location is unavailable)
 - Offline city search, or enter `lat, lon` directly
-- "Back to Now" reset
+- "Now" returns to the current time and location
 - Pinch to zoom the wheel, drag to pan, double-tap to reset
 - Toggleable bodies: main planets, lunar nodes, Lilith, main-belt asteroids, Centaurs, and TNOs
 - Ascendant, Midheaven and Placidus houses for the chosen place

@@ -62,6 +62,9 @@ class ChartNotifier extends StateNotifier<ChartState> {
   final PlaceService _placeService;
   bool _placeChosen = false;
 
+  /// Last known device location, shown at once while a new fix is obtained.
+  Place? _currentPlace;
+
   ChartNotifier(this._ephemeris, this._placeService)
       : super(ChartState(
           utcTime: DateTime.now().toUtc(),
@@ -102,7 +105,19 @@ class ChartNotifier extends StateNotifier<ChartState> {
     _applyTime(place.toUtc(wallClock));
   }
 
-  void resetToNow() => _applyTime(DateTime.now().toUtc());
+  /// Return to the current time and the device's location.
+  /// Throws [LocationUnavailable], keeping the shown place, if the location
+  /// has never been found.
+  Future<void> resetToNow() async {
+    _placeChosen = false;
+    state = state.copyWith(place: _currentPlace);
+    _applyTime(DateTime.now().toUtc());
+    try {
+      await _moveToCurrentPlace();
+    } on LocationUnavailable {
+      if (_currentPlace == null) rethrow;
+    }
+  }
 
   void toggleBody(String bodyId) {
     final enabled = Set<String>.from(state.enabledBodyIds);
@@ -122,13 +137,18 @@ class ChartNotifier extends StateNotifier<ChartState> {
   /// become available.
   Future<void> _defaultToCurrentPlace() async {
     try {
-      final place = await _placeService.currentPlace();
-      if (mounted && !_placeChosen) {
-        state = state.copyWith(place: place);
-        _recompute();
-      }
+      await _moveToCurrentPlace();
     } catch (e) {
       debugPrint('[Place] Keeping device time zone: $e');
+    }
+  }
+
+  Future<void> _moveToCurrentPlace() async {
+    final place = await _placeService.currentPlace();
+    _currentPlace = place;
+    if (mounted && !_placeChosen) {
+      state = state.copyWith(place: place);
+      _recompute();
     }
   }
 

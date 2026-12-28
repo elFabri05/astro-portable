@@ -123,6 +123,34 @@ void main() {
       expect(notifier.state.place, tokyo);
     });
 
+    test('Now returns to the current time and place', () async {
+      final notifier =
+          ChartNotifier(_FakeEphemeris(), _FakePlaces(cities, () async => milan));
+      await pumpEventQueue();
+      notifier.setChart(DateTime.utc(2000), cities.search('Tokyo').first);
+      final done = notifier.resetToNow();
+      // Immediately, without waiting for a new fix.
+      expect(notifier.state.place, milan);
+      expect(DateTime.now().difference(notifier.state.utcTime).inSeconds.abs(),
+          lessThan(5));
+      await done;
+      await pumpEventQueue();
+      expect(notifier.state.houses?.ascendant, milan.longitude);
+    });
+
+    test('Now reports a missing location and keeps the place', () async {
+      final notifier = ChartNotifier(
+          _FakeEphemeris(),
+          _FakePlaces(
+              cities, () async => throw const LocationUnavailable('off')));
+      final tokyo = cities.search('Tokyo').first;
+      notifier.setChart(DateTime.utc(2000), tokyo);
+      await expectLater(
+          notifier.resetToNow(), throwsA(isA<LocationUnavailable>()));
+      expect(notifier.state.place, tokyo);
+      expect(notifier.state.utcTime.year, DateTime.now().toUtc().year);
+    });
+
     test('keeps the device time zone when location is unavailable', () async {
       final notifier = ChartNotifier(
           _FakeEphemeris(),
@@ -218,5 +246,9 @@ void main() {
     expect(ephemeris.computed.last, DateTime.utc(2026, 7, 20, 0, 5));
     expect(find.text('Tokyo, Japan'), findsOneWidget);
     expect(find.textContaining('20 Jul 2026  09:05'), findsOneWidget);
+
+    await tester.tap(find.text('Now'));
+    await tester.pumpAndSettle();
+    expect(find.text('Milan, Italy'), findsOneWidget);
   });
 }

@@ -6,6 +6,7 @@ import '../painters/wheel_painter.dart';
 import '../models/house_cusps.dart';
 import '../models/place.dart';
 import '../providers/chart_provider.dart';
+import '../services/place_service.dart';
 import '../widgets/body_panel.dart';
 import '../widgets/chart_settings_dialog.dart';
 import '../widgets/time_stepper.dart';
@@ -41,7 +42,16 @@ class HomeScreen extends ConsumerWidget {
                   context: context,
                   builder: (_) => const ChartSettingsDialog(),
                 ),
-                onNow: notifier.resetToNow,
+                onNow: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  try {
+                    await notifier.resetToNow();
+                  } on LocationUnavailable catch (e) {
+                    messenger
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(SnackBar(content: Text(e.message)));
+                  }
+                },
                 chartState: state,
               ),
             ),
@@ -201,7 +211,7 @@ class _Header extends StatelessWidget {
           ),
           TextButton.icon(
             onPressed: onNow,
-            icon: const Icon(Icons.schedule,
+            icon: const Icon(Icons.my_location,
                 size: 14, color: Color(0xFF55AA88)),
             label: const Text('Now',
                 style: TextStyle(color: Color(0xFF55AA88), fontSize: 12)),
