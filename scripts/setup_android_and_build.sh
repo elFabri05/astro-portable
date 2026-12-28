@@ -22,7 +22,7 @@ SPLIT_ABI="${1:-}"
 find_java() {
   for candidate in \
     "$(which java 2>/dev/null)" \
-    "$JAVA_HOME/bin/java" \
+    "${JAVA_HOME:-}/bin/java" \
     /usr/lib/jvm/java-17-openjdk-amd64/bin/java \
     /usr/lib/jvm/java-17-openjdk-amd64/jre/bin/java \
     "$HOME/jdk17/bin/java"; do
