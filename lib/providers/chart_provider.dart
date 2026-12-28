@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/aspect.dart';
 import '../models/body_position.dart';
 import '../models/celestial_body_definition.dart';
+import '../models/house_cusps.dart';
 import '../models/place.dart';
 import '../services/ephemeris_service.dart';
 import '../services/place_service.dart';
@@ -19,6 +20,9 @@ class ChartState {
   final Set<String> enabledBodyIds;
   final List<BodyPosition> positions;
   final List<Aspect> aspects;
+
+  /// Null when the place has no known coordinates.
+  final HouseCusps? houses;
   final bool isComputing;
 
   const ChartState({
@@ -27,6 +31,7 @@ class ChartState {
     required this.enabledBodyIds,
     this.positions = const [],
     this.aspects = const [],
+    this.houses,
     this.isComputing = false,
   });
 
@@ -36,6 +41,7 @@ class ChartState {
     Set<String>? enabledBodyIds,
     List<BodyPosition>? positions,
     List<Aspect>? aspects,
+    HouseCusps? Function()? houses,
     bool? isComputing,
   }) =>
       ChartState(
@@ -44,6 +50,7 @@ class ChartState {
         enabledBodyIds: enabledBodyIds ?? this.enabledBodyIds,
         positions: positions ?? this.positions,
         aspects: aspects ?? this.aspects,
+        houses: houses != null ? houses() : this.houses,
         isComputing: isComputing ?? this.isComputing,
       );
 }
@@ -111,11 +118,15 @@ class ChartNotifier extends StateNotifier<ChartState> {
   // ── Internal ───────────────────────────────────────────────────────
 
   /// Start at the device's location, unless the user picks a place first.
-  /// The instant is unchanged, so the planets do not move.
+  /// The instant is unchanged: planets keep their longitudes, and the houses
+  /// become available.
   Future<void> _defaultToCurrentPlace() async {
     try {
       final place = await _placeService.currentPlace();
-      if (mounted && !_placeChosen) state = state.copyWith(place: place);
+      if (mounted && !_placeChosen) {
+        state = state.copyWith(place: place);
+        _recompute();
+      }
     } catch (e) {
       debugPrint('[Place] Keeping device time zone: $e');
     }
@@ -140,9 +151,15 @@ class ChartNotifier extends StateNotifier<ChartState> {
       final lons = fanned.map((p) => p.longitude).toList();
       final aspects = computeAspects(lons, ids);
 
+      final lat = state.place.latitude, lon = state.place.longitude;
+      final houses = lat == null || lon == null
+          ? null
+          : _ephemeris.computeHouses(state.utcTime, lat, lon);
+
       state = state.copyWith(
         positions: fanned,
         aspects: aspects,
+        houses: () => houses,
         isComputing: false,
       );
     });
@@ -195,8 +212,11 @@ class ChartNotifier extends StateNotifier<ChartState> {
       if (cluster.length == 1) {
         displayLon[cluster.first.key] = cluster.first.value.longitude;
       } else {
-        final centroid = cluster
-                .map((e) => e.value.longitude)
+        // Measure from the first body so a cluster spanning 0° Aries
+        // averages to a point inside it, not on the far side of the wheel.
+        final first = cluster.first.value.longitude;
+        final centroid = first + cluster
+                .map((e) => (e.value.longitude - first) % 360.0)
                 .reduce((a, b) => a + b) /
             cluster.length;
         final spread = math.max(

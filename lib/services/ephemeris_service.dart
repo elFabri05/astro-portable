@@ -8,6 +8,7 @@ import 'package:sweph/sweph.dart';
 
 import '../models/body_position.dart';
 import '../models/celestial_body_definition.dart';
+import '../models/house_cusps.dart';
 
 final SwephFlag _baseFlags = SwephFlag.SEFLG_SWIEPH | SwephFlag.SEFLG_SPEED;
 final SwephFlag _moshierFlags = SwephFlag.SEFLG_MOSEPH | SwephFlag.SEFLG_SPEED;
@@ -130,6 +131,25 @@ class EphemerisService {
       hour,
       CalendarType.SE_GREG_CAL,
     );
+  }
+
+  // ── Houses ──────────────────────────────────────────────────────────
+
+  /// Placidus houses. Near the poles, where Placidus is undefined, libswe
+  /// substitutes Porphyry cusps; the Ascendant and Midheaven are unaffected.
+  HouseCusps? computeHouses(DateTime utcTime, double lat, double lon) {
+    try {
+      final data =
+          Sweph.swe_houses(toJulianDayUT(utcTime), lat, lon, Hsys.P);
+      return HouseCusps(
+        cusps: data.cusps.sublist(1, 13), // libswe leaves index 0 unused
+        ascendant: data.ascmc[AscmcIndex.SE_ASC.index],
+        midheaven: data.ascmc[AscmcIndex.SE_MC.index],
+      );
+    } catch (e) {
+      debugPrint('[Ephemeris] House calculation failed: $e');
+      return null;
+    }
   }
 
   // ── Body computation ─────────────────────────────────────────────────

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:astro_portable/models/body_position.dart';
+import 'package:astro_portable/models/house_cusps.dart';
 import 'package:astro_portable/models/place.dart';
 import 'package:astro_portable/providers/chart_provider.dart';
 import 'package:astro_portable/screens/home_screen.dart';
@@ -16,12 +17,23 @@ import 'package:timezone/timezone.dart' as tz;
 /// Records the instants the chart is computed for; needs no native library.
 class _FakeEphemeris implements EphemerisService {
   final computed = <DateTime>[];
+  final List<BodyPosition> positions;
+  _FakeEphemeris([this.positions = const []]);
 
   @override
   List<BodyPosition> computeAll(DateTime utcTime, Iterable<String> bodyIds) {
     computed.add(utcTime);
-    return const [];
+    return positions;
   }
+
+  // Equal houses from an Ascendant equal to the longitude of the place.
+  @override
+  HouseCusps computeHouses(DateTime utcTime, double lat, double lon) =>
+      HouseCusps(
+        cusps: [for (var i = 0; i < 12; i++) (lon + i * 30) % 360],
+        ascendant: lon,
+        midheaven: (lon + 270) % 360,
+      );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -96,6 +108,7 @@ void main() {
       final before = notifier.state.utcTime;
       await pumpEventQueue();
       expect(notifier.state.place, milan);
+      expect(notifier.state.houses?.ascendant, milan.longitude);
       expect(notifier.state.utcTime, before);
     });
 
@@ -117,7 +130,38 @@ void main() {
               cities, () async => throw const LocationUnavailable('off')));
       await pumpEventQueue();
       expect(notifier.state.place, Place.device);
+      expect(notifier.state.houses, isNull);
     });
+
+    test('houses disappear when the place has no coordinates', () async {
+      final notifier =
+          ChartNotifier(_FakeEphemeris(), _FakePlaces(cities, () async => milan));
+      await pumpEventQueue();
+      notifier.setChart(DateTime.utc(2000), Place.device);
+      await pumpEventQueue();
+      expect(notifier.state.houses, isNull);
+    });
+
+    test('bodies clustered around 0° Aries stay near it', () async {
+      BodyPosition at(String id, double lon) => BodyPosition(
+          bodyId: id, longitude: lon, latitude: 0, distance: 1,
+          speedLon: 1, isRetrograde: false);
+      final notifier = ChartNotifier(
+          _FakeEphemeris([at('sun', 358), at('moon', 2)]),
+          _FakePlaces(cities, () async => milan));
+      await pumpEventQueue();
+      expect(notifier.state.positions.map((p) => p.displayLongitude),
+          [356, 4]);
+    });
+  });
+
+  test('house middles and longitudes wrap at 360°', () {
+    final houses = HouseCusps(
+        cusps: [for (var i = 0; i < 12; i++) (350.0 + i * 30) % 360],
+        ascendant: 350, midheaven: 260);
+    expect(houses.middleOf(0), 5);
+    expect(formatLongitude(132.575), "12°34' Leo");
+    expect(formatLongitude(359.999), "29°59' Pis");
   });
 
   testWidgets('choosing a place, date and time recomputes the chart',
@@ -138,6 +182,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('Milan, Italy'), findsOneWidget);
+    expect(find.textContaining("Asc 9°11' Ari"), findsOneWidget);
     notifier.setChart(DateTime.utc(2026, 7, 15, 14, 30), milan);
     await tester.pumpAndSettle();
 

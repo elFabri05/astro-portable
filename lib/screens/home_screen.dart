@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../painters/wheel_painter.dart';
+import '../models/house_cusps.dart';
 import '../models/place.dart';
 import '../providers/chart_provider.dart';
 import '../widgets/body_panel.dart';
@@ -89,6 +90,7 @@ class _ChartSliverDelegate extends SliverPersistentHeaderDelegate {
           _Header(
             localTime: localTime,
             place: chartState.place,
+            houses: chartState.houses,
             isComputing: isComputing,
             onSet: onSet,
             onNow: onNow,
@@ -121,6 +123,7 @@ class _ChartSliverDelegate extends SliverPersistentHeaderDelegate {
 class _Header extends StatelessWidget {
   final DateTime localTime;
   final Place place;
+  final HouseCusps? houses;
   final bool isComputing;
   final VoidCallback onSet;
   final VoidCallback onNow;
@@ -128,6 +131,7 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.localTime,
     required this.place,
+    required this.houses,
     required this.isComputing,
     required this.onSet,
     required this.onNow,
@@ -135,6 +139,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final houses = this.houses;
     return Container(
       color: const Color(0xFF0A1520),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -157,6 +162,16 @@ class _Header extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                       color: Color(0xFF99AABB), fontSize: 12),
+                ),
+                Text(
+                  houses == null
+                      ? 'Set a place to see houses'
+                      : 'Asc ${formatLongitude(houses.ascendant)}  '
+                          'MC ${formatLongitude(houses.midheaven)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Color(0xFFE8C872), fontSize: 11),
                 ),
                 Text(
                   'UTC ${localTime.toUtc().toIso8601String().substring(0, 16)}',

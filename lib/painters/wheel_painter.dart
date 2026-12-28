@@ -5,25 +5,22 @@ import 'package:flutter/material.dart';
 import '../models/aspect.dart';
 import '../models/body_position.dart';
 import '../models/celestial_body_definition.dart';
+import '../models/house_cusps.dart';
 import '../providers/chart_provider.dart';
 
 // ── Coordinate helpers ───────────────────────────────────────────────────
 //
-// Convention: 0° Aries is at the 9-o'clock position (left).
+// Convention: the Ascendant is at the 9-o'clock position (left), or 0° Aries
+// when the place, and so the Ascendant, is unknown.
 // Ecliptic longitude increases counterclockwise on screen.
 //
-//   canvas angle = π - L × π/180
+//   canvas angle = π - (L - L_left) × π/180
 //
-// Verification:
+// Verification with 0° Aries on the left:
 //   L=0   (Aries)     → angle π     → LEFT   (9 o'clock) ✓
 //   L=90  (Cancer)    → angle π/2   → BOTTOM (6 o'clock) ✓
 //   L=180 (Libra)     → angle 0     → RIGHT  (3 o'clock) ✓
 //   L=270 (Capricorn) → angle -π/2  → TOP   (12 o'clock) ✓
-
-Offset _lonToOffset(Offset center, double r, double longitude) {
-  final a = math.pi - longitude * math.pi / 180.0;
-  return Offset(center.dx + r * math.cos(a), center.dy + r * math.sin(a));
-}
 
 // ── Zodiac data ───────────────────────────────────────────────────────────
 
@@ -55,6 +52,16 @@ class WheelPainter extends CustomPainter {
 
   const WheelPainter(this.chartState);
 
+  /// Canvas angle of an ecliptic longitude.
+  double _angle(double longitude) =>
+      math.pi -
+      (longitude - (chartState.houses?.ascendant ?? 0)) * math.pi / 180.0;
+
+  Offset _lonToOffset(Offset center, double r, double longitude) {
+    final a = _angle(longitude);
+    return Offset(center.dx + r * math.cos(a), center.dy + r * math.sin(a));
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final cx = size.width / 2;
@@ -69,7 +76,10 @@ class WheelPainter extends CustomPainter {
     final rZodiacInner = outerR * 0.72;
     final rBodyLine = outerR * 0.68;    // where the "pointer" tick sits
     final rGlyph = outerR * 0.60;      // glyph centre radius
-    final rAspect = outerR * 0.48;     // aspect circle
+    final houses = chartState.houses;
+    final rHouse = outerR * 0.50;      // outer edge of the house numbers
+    // Aspect circle; shrinks to make room for the house numbers.
+    final rAspect = outerR * (houses == null ? 0.48 : 0.43);
 
     // ── Background ─────────────────────────────────────────────────────
     final bgPaint = Paint()..color = const Color(0xFF0D1B2A);
@@ -96,6 +106,19 @@ class WheelPainter extends CustomPainter {
     canvas.drawCircle(center, rAspect,
         Paint()..color = const Color(0xFF223355)..style = PaintingStyle.stroke..strokeWidth = 0.5);
 
+    // ── Houses ─────────────────────────────────────────────────────────
+    if (houses != null) {
+      canvas.drawCircle(center, rHouse, Paint()
+        ..color = const Color(0xFF223355)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.5);
+      _drawHouses(canvas, center, houses,
+          rCusp: rZodiacInner,
+          rNumber: (rHouse + rAspect) / 2,
+          rInner: rAspect,
+          rLabel: (rOuter + rZodiacOuter) / 2);
+    }
+
     // ── Aspect lines ───────────────────────────────────────────────────
     if (chartState.positions.isNotEmpty) {
       _drawAspectLines(canvas, center, rAspect, chartState.positions,
@@ -105,6 +128,47 @@ class WheelPainter extends CustomPainter {
     // ── Bodies ─────────────────────────────────────────────────────────
     for (final pos in chartState.positions) {
       _drawBody(canvas, center, pos, rZodiacInner, rBodyLine, rGlyph);
+    }
+  }
+
+  // ── Houses ────────────────────────────────────────────────────────────
+
+  void _drawHouses(Canvas canvas, Offset center, HouseCusps houses,
+      {required double rCusp,
+      required double rNumber,
+      required double rInner,
+      required double rLabel}) {
+    final cuspPaint = Paint()
+      ..color = const Color(0xFF3F5577)
+      ..strokeWidth = 0.8;
+    for (int i = 0; i < 12; i++) {
+      canvas.drawLine(_lonToOffset(center, rInner, houses.cusps[i]),
+          _lonToOffset(center, rCusp, houses.cusps[i]), cuspPaint);
+      _drawCenteredText(
+          canvas,
+          _lonToOffset(center, rNumber, houses.middleOf(i)),
+          '${i + 1}',
+          const TextStyle(color: Color(0xFF8899BB), fontSize: 9));
+    }
+
+    // The four angles, drawn from the chart's own values.
+    const color = Color(0xFFE8C872);
+    final anglePaint = Paint()
+      ..color = color
+      ..strokeWidth = 1.4;
+    for (final (label, lon) in [
+      ('AC', houses.ascendant),
+      ('DC', houses.ascendant + 180),
+      ('MC', houses.midheaven),
+      ('IC', houses.midheaven + 180),
+    ]) {
+      canvas.drawLine(_lonToOffset(center, rInner, lon),
+          _lonToOffset(center, rCusp, lon), anglePaint);
+      final at = _lonToOffset(center, rLabel, lon);
+      canvas.drawCircle(at, 9, Paint()..color = const Color(0xFF0D1B2A));
+      _drawCenteredText(canvas, at, label,
+          const TextStyle(
+              color: color, fontSize: 10, fontWeight: FontWeight.w700));
     }
   }
 
@@ -135,8 +199,7 @@ class WheelPainter extends CustomPainter {
     }
   }
 
-  static double _startAngle(int signIndex) =>
-      math.pi - signIndex * math.pi / 6;
+  double _startAngle(int signIndex) => _angle(signIndex * 30.0);
 
   // ── Degree ticks ──────────────────────────────────────────────────────
 

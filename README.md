@@ -15,6 +15,7 @@ Draws a real-time astrological wheel using the Swiss Ephemeris — **fully offli
 - "Back to Now" reset
 - Pinch to zoom the wheel, drag to pan, double-tap to reset
 - Toggleable bodies: main planets, lunar nodes, Lilith, main-belt asteroids, Centaurs, and TNOs
+- Ascendant, Midheaven and Placidus houses for the chosen place
 - Aspect lines (conjunction, sextile, square, trine, opposition) colour-coded by type
 - Glyph fan-out to prevent label collisions when bodies cluster
 - Retrograde marker ("R") on glyphs when a body's speed is negative
@@ -170,9 +171,10 @@ entry with:
 
 ## Coordinate convention
 
-The wheel renders with **0° Aries at the 9-o'clock position (left)**, and
+The wheel renders with the **Ascendant at the 9-o'clock position (left)**, and
 ecliptic longitude increases **counter-clockwise** — matching the traditional
-Western chart orientation:
+Western chart orientation. If the place is unknown there is no Ascendant, and
+0° Aries takes its position:
 
 ```
          ♑ Capricorn (270°)
@@ -186,9 +188,8 @@ Western chart orientation:
          ♋ Cancer (90°)
 ```
 
-Houses and Ascendant are **not included in v1** — the code is structured so
-that a `HouseCusp` model and a `LocationProvider` can be added later without
-touching the existing painters or providers.
+Houses use the **Placidus** system. Inside the polar circles, where Placidus is
+undefined, the Swiss Ephemeris substitutes Porphyry cusps.
 
 ---
 
