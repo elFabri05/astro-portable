@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../painters/wheel_painter.dart';
+import '../models/place.dart';
 import '../providers/chart_provider.dart';
 import '../widgets/body_panel.dart';
-import '../widgets/date_jump_dialog.dart';
+import '../widgets/chart_settings_dialog.dart';
 import '../widgets/time_stepper.dart';
+import '../widgets/zoomable.dart';
 
 final _dateFmt = DateFormat('EEE d MMM yyyy  HH:mm');
 
@@ -17,7 +19,7 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(chartProvider);
     final notifier = ref.read(chartProvider.notifier);
-    final localTime = state.utcTime.toLocal();
+    final localTime = state.place.toLocal(state.utcTime);
 
     // Reserve enough of the viewport for the chart to be useful, while leaving
     // a visible peek of the body selector so the user knows to scroll down.
@@ -34,9 +36,9 @@ class HomeScreen extends ConsumerWidget {
                 height: stickyHeight,
                 localTime: localTime,
                 isComputing: state.isComputing,
-                onJump: () => showDialog(
+                onSet: () => showDialog(
                   context: context,
-                  builder: (_) => const DateJumpDialog(),
+                  builder: (_) => const ChartSettingsDialog(),
                 ),
                 onNow: notifier.resetToNow,
                 chartState: state,
@@ -58,7 +60,7 @@ class _ChartSliverDelegate extends SliverPersistentHeaderDelegate {
   final double height;
   final DateTime localTime;
   final bool isComputing;
-  final VoidCallback onJump;
+  final VoidCallback onSet;
   final VoidCallback onNow;
   final ChartState chartState;
 
@@ -66,7 +68,7 @@ class _ChartSliverDelegate extends SliverPersistentHeaderDelegate {
     required this.height,
     required this.localTime,
     required this.isComputing,
-    required this.onJump,
+    required this.onSet,
     required this.onNow,
     required this.chartState,
   });
@@ -86,16 +88,19 @@ class _ChartSliverDelegate extends SliverPersistentHeaderDelegate {
         children: [
           _Header(
             localTime: localTime,
+            place: chartState.place,
             isComputing: isComputing,
-            onJump: onJump,
+            onSet: onSet,
             onNow: onNow,
           ),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(8),
-              child: CustomPaint(
-                painter: WheelPainter(chartState),
-                child: const SizedBox.expand(),
+              child: Zoomable(
+                child: CustomPaint(
+                  painter: WheelPainter(chartState),
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ),
@@ -115,14 +120,16 @@ class _ChartSliverDelegate extends SliverPersistentHeaderDelegate {
 
 class _Header extends StatelessWidget {
   final DateTime localTime;
+  final Place place;
   final bool isComputing;
-  final VoidCallback onJump;
+  final VoidCallback onSet;
   final VoidCallback onNow;
 
   const _Header({
     required this.localTime,
+    required this.place,
     required this.isComputing,
-    required this.onJump,
+    required this.onSet,
     required this.onNow,
   });
 
@@ -145,6 +152,13 @@ class _Header extends StatelessWidget {
                       fontWeight: FontWeight.w500),
                 ),
                 Text(
+                  place.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Color(0xFF99AABB), fontSize: 12),
+                ),
+                Text(
                   'UTC ${localTime.toUtc().toIso8601String().substring(0, 16)}',
                   style: const TextStyle(
                       color: Color(0xFF667788), fontSize: 10),
@@ -162,17 +176,17 @@ class _Header extends StatelessWidget {
                       strokeWidth: 1.5, color: Color(0xFF556677))),
             ),
           TextButton.icon(
-            onPressed: onJump,
-            icon: const Icon(Icons.calendar_today_outlined,
+            onPressed: onSet,
+            icon: const Icon(Icons.edit_calendar_outlined,
                 size: 14, color: Color(0xFF7799BB)),
-            label: const Text('Jump',
+            label: const Text('Set',
                 style: TextStyle(color: Color(0xFF7799BB), fontSize: 12)),
             style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 8)),
           ),
           TextButton.icon(
             onPressed: onNow,
-            icon: const Icon(Icons.my_location,
+            icon: const Icon(Icons.schedule,
                 size: 14, color: Color(0xFF55AA88)),
             label: const Text('Now',
                 style: TextStyle(color: Color(0xFF55AA88), fontSize: 12)),

@@ -9,8 +9,11 @@ Draws a real-time astrological wheel using the Swiss Ephemeris — **fully offli
 
 - Live geocentric planet positions for any date/time
 - Time steppers: ±hour / ±day / ±month / ±year with correct roll-over
-- Jump to any date (preserves current wall-clock time-of-day)
+- Set any date, time and place; the time is read in that place's time zone, including historical DST
+- Defaults to the device's location (falls back to its time zone if location is unavailable)
+- Offline city search, or enter `lat, lon` directly
 - "Back to Now" reset
+- Pinch to zoom the wheel, drag to pan, double-tap to reset
 - Toggleable bodies: main planets, lunar nodes, Lilith, main-belt asteroids, Centaurs, and TNOs
 - Aspect lines (conjunction, sextile, square, trine, opposition) colour-coded by type
 - Glyph fan-out to prevent label collisions when bodies cluster
@@ -134,6 +137,7 @@ lib/
 │   ├── body_position.dart             # Computed position for one body
 │   └── aspect.dart                   # Aspect types + computation
 ├── services/
+│   ├── place_service.dart             # Device location + offline city search
 │   └── ephemeris_service.dart         # Wraps sweph FFI; Julian Day; asset extraction
 ├── providers/
 │   └── chart_provider.dart            # Riverpod state: time, enabled bodies, positions
@@ -142,11 +146,12 @@ lib/
 ├── widgets/
 │   ├── time_stepper.dart              # H/D/M/Y stepper bar
 │   ├── body_panel.dart                # Bottom-sheet body toggle panel
-│   └── date_jump_dialog.dart          # "Jump to date" dialog
+│   └── chart_settings_dialog.dart     # Date, time and place dialog
 └── screens/
     └── home_screen.dart               # Main layout
 assets/
-└── ephe/                              # Place .se1 files here (see above)
+├── ephe/                              # Place .se1 files here (see above)
+└── geo/cities.tsv                     # City list, built by scripts/build_cities.py
 ```
 
 ---
@@ -205,6 +210,15 @@ If your app is closed-source or commercial, obtain a professional license:
 <https://www.astro.com/swisseph/swephinfo_e.htm#proflic>
 
 The Dart FFI bindings are provided by the `sweph` package (MIT license).
+
+---
+
+## City data
+
+`assets/geo/cities.tsv` is derived from [GeoNames](https://www.geonames.org/)
+(cities over 15,000 people), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit GeoNames in
+your About screen or app store listing.
 
 ---
 

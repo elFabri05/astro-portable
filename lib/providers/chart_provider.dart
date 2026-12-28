@@ -6,13 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/aspect.dart';
 import '../models/body_position.dart';
 import '../models/celestial_body_definition.dart';
+import '../models/place.dart';
 import '../services/ephemeris_service.dart';
+import '../services/place_service.dart';
 
 // ── State ───────────────────────────────────────────────────────────────
 
 @immutable
 class ChartState {
   final DateTime utcTime;
+  final Place place;
   final Set<String> enabledBodyIds;
   final List<BodyPosition> positions;
   final List<Aspect> aspects;
@@ -20,6 +23,7 @@ class ChartState {
 
   const ChartState({
     required this.utcTime,
+    this.place = Place.device,
     required this.enabledBodyIds,
     this.positions = const [],
     this.aspects = const [],
@@ -28,6 +32,7 @@ class ChartState {
 
   ChartState copyWith({
     DateTime? utcTime,
+    Place? place,
     Set<String>? enabledBodyIds,
     List<BodyPosition>? positions,
     List<Aspect>? aspects,
@@ -35,6 +40,7 @@ class ChartState {
   }) =>
       ChartState(
         utcTime: utcTime ?? this.utcTime,
+        place: place ?? this.place,
         enabledBodyIds: enabledBodyIds ?? this.enabledBodyIds,
         positions: positions ?? this.positions,
         aspects: aspects ?? this.aspects,
@@ -45,12 +51,17 @@ class ChartState {
 // ── Notifier ─────────────────────────────────────────────────────────────
 
 class ChartNotifier extends StateNotifier<ChartState> {
-  ChartNotifier()
+  final EphemerisService _ephemeris;
+  final PlaceService _placeService;
+  bool _placeChosen = false;
+
+  ChartNotifier(this._ephemeris, this._placeService)
       : super(ChartState(
           utcTime: DateTime.now().toUtc(),
           enabledBodyIds: Set.unmodifiable(kDefaultOnIds),
         )) {
     _recompute();
+    _defaultToCurrentPlace();
   }
 
   // ── Public API ─────────────────────────────────────────────────────
@@ -77,14 +88,11 @@ class ChartNotifier extends StateNotifier<ChartState> {
     _applyTime(DateTime.utc(newYear, t.month, newDay, t.hour, t.minute, t.second));
   }
 
-  /// Jump to [localDate] while keeping the current local wall-clock time-of-day.
-  void jumpToDate(DateTime localDate) {
-    final localNow = state.utcTime.toLocal();
-    final merged = DateTime(
-      localDate.year, localDate.month, localDate.day,
-      localNow.hour, localNow.minute, localNow.second,
-    );
-    _applyTime(merged.toUtc());
+  /// Cast the chart for the moment clocks in [place] show [wallClock].
+  void setChart(DateTime wallClock, Place place) {
+    _placeChosen = true;
+    state = state.copyWith(place: place);
+    _applyTime(place.toUtc(wallClock));
   }
 
   void resetToNow() => _applyTime(DateTime.now().toUtc());
@@ -102,6 +110,17 @@ class ChartNotifier extends StateNotifier<ChartState> {
 
   // ── Internal ───────────────────────────────────────────────────────
 
+  /// Start at the device's location, unless the user picks a place first.
+  /// The instant is unchanged, so the planets do not move.
+  Future<void> _defaultToCurrentPlace() async {
+    try {
+      final place = await _placeService.currentPlace();
+      if (mounted && !_placeChosen) state = state.copyWith(place: place);
+    } catch (e) {
+      debugPrint('[Place] Keeping device time zone: $e');
+    }
+  }
+
   void _applyTime(DateTime utc) {
     state = state.copyWith(utcTime: utc);
     _recompute();
@@ -112,7 +131,7 @@ class ChartNotifier extends StateNotifier<ChartState> {
     // All Swiss Ephemeris calls are synchronous but fast (~1 ms total).
     // Run in a microtask so the UI can render the "computing" state first.
     Future.microtask(() {
-      final positions = EphemerisService.instance
+      final positions = _ephemeris
           .computeAll(state.utcTime, state.enabledBodyIds);
 
       final fanned = _applyFanOut(positions);
@@ -203,5 +222,6 @@ class ChartNotifier extends StateNotifier<ChartState> {
 // ── Provider ─────────────────────────────────────────────────────────────
 
 final chartProvider = StateNotifierProvider<ChartNotifier, ChartState>(
-  (_) => ChartNotifier(),
+  (ref) => ChartNotifier(
+      EphemerisService.instance, ref.watch(placeServiceProvider)),
 );
