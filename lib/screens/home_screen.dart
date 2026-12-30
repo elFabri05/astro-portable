@@ -109,9 +109,12 @@ class _ChartSliverDelegate extends SliverPersistentHeaderDelegate {
             child: Padding(
               padding: const EdgeInsets.all(8),
               child: Zoomable(
-                child: CustomPaint(
-                  painter: WheelPainter(chartState),
-                  child: const SizedBox.expand(),
+                // Keeps zooming from laying the wheel out again every frame.
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: WheelPainter(chartState),
+                    child: const SizedBox.expand(),
+                  ),
                 ),
               ),
             ),

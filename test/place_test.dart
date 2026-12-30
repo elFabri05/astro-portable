@@ -17,13 +17,11 @@ import 'package:timezone/timezone.dart' as tz;
 /// Records the instants the chart is computed for; needs no native library.
 class _FakeEphemeris implements EphemerisService {
   final computed = <DateTime>[];
-  final List<BodyPosition> positions;
-  _FakeEphemeris([this.positions = const []]);
 
   @override
   List<BodyPosition> computeAll(DateTime utcTime, Iterable<String> bodyIds) {
     computed.add(utcTime);
-    return positions;
+    return const [];
   }
 
   // Equal houses from an Ascendant equal to the longitude of the place.
@@ -168,18 +166,6 @@ void main() {
       notifier.setChart(DateTime.utc(2000), Place.device);
       await pumpEventQueue();
       expect(notifier.state.houses, isNull);
-    });
-
-    test('bodies clustered around 0° Aries stay near it', () async {
-      BodyPosition at(String id, double lon) => BodyPosition(
-          bodyId: id, longitude: lon, latitude: 0, distance: 1,
-          speedLon: 1, isRetrograde: false);
-      final notifier = ChartNotifier(
-          _FakeEphemeris([at('sun', 358), at('moon', 2)]),
-          _FakePlaces(cities, () async => milan));
-      await pumpEventQueue();
-      expect(notifier.state.positions.map((p) => p.displayLongitude),
-          [356, 4]);
     });
   });
 

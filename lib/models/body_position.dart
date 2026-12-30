@@ -11,9 +11,6 @@ class BodyPosition {
   final double speedLon;
   final bool isRetrograde;
 
-  // Canvas display longitude after fan-out collision avoidance (may differ from longitude).
-  final double displayLongitude;
-
   const BodyPosition({
     required this.bodyId,
     required this.longitude,
@@ -21,18 +18,7 @@ class BodyPosition {
     required this.distance,
     required this.speedLon,
     required this.isRetrograde,
-    double? displayLongitude,
-  }) : displayLongitude = displayLongitude ?? longitude;
-
-  BodyPosition withDisplayLongitude(double dl) => BodyPosition(
-    bodyId: bodyId,
-    longitude: longitude,
-    latitude: latitude,
-    distance: distance,
-    speedLon: speedLon,
-    isRetrograde: isRetrograde,
-    displayLongitude: dl,
-  );
+  });
 
   /// Degree within the current sign (0–29).
   int get degreeInSign => longitude.floor() % 30;

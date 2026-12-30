@@ -7,6 +7,7 @@ import '../models/body_position.dart';
 import '../models/celestial_body_definition.dart';
 import '../models/house_cusps.dart';
 import '../providers/chart_provider.dart';
+import 'label_layout.dart';
 
 // ── Coordinate helpers ───────────────────────────────────────────────────
 //
@@ -126,9 +127,7 @@ class WheelPainter extends CustomPainter {
     }
 
     // ── Bodies ─────────────────────────────────────────────────────────
-    for (final pos in chartState.positions) {
-      _drawBody(canvas, center, pos, rZodiacInner, rBodyLine, rGlyph);
-    }
+    _drawBodies(canvas, center, rZodiacInner, rBodyLine, rGlyph);
   }
 
   // ── Houses ────────────────────────────────────────────────────────────
@@ -277,76 +276,117 @@ class WheelPainter extends CustomPainter {
     }
   }
 
-  // ── Single body ────────────────────────────────────────────────────────
+  // ── Bodies ────────────────────────────────────────────────────────────
+
+  void _drawBodies(Canvas canvas, Offset center, double rZodiacInner,
+      double rBodyLine, double rGlyph) {
+    final positions = [
+      for (final p in chartState.positions)
+        if (kBodyById.containsKey(p.bodyId)) p
+    ];
+    final longitudes = [for (final p in positions) p.longitude];
+
+    // Spread the labels so none overlap, shrinking them only when the circle
+    // is too crowded to fit them all at full size.
+    const minScale = 0.4;
+    for (var scale = 1.0;; scale -= 0.1) {
+      final labels = [for (final p in positions) _BodyLabel(p, scale)];
+      final spread = spreadLabels(longitudes, [for (final l in labels) l.bounds],
+          (lon) => _lonToOffset(center, rGlyph, lon));
+      if (spread == null && scale > minScale) continue;
+      for (var i = 0; i < positions.length; i++) {
+        _drawBody(canvas, center, positions[i], labels[i],
+            (spread ?? longitudes)[i], rZodiacInner, rBodyLine, rGlyph);
+      }
+      return;
+    }
+  }
 
   void _drawBody(Canvas canvas, Offset center, BodyPosition pos,
+      _BodyLabel label, double displayLongitude,
       double rZodiacInner, double rBodyLine, double rGlyph) {
-    final def = kBodyById[pos.bodyId];
-    if (def == null) return;
+    final color = kBodyById[pos.bodyId]!.color;
 
     // Dot at actual longitude on the inner zodiac circle boundary.
     final dotPos = _lonToOffset(center, rZodiacInner - 3, pos.longitude);
-    final dotPaint = Paint()..color = def.color;
-    canvas.drawCircle(dotPos, 2.5, dotPaint);
+    canvas.drawCircle(dotPos, 2.5, Paint()..color = color);
 
-    // Connector line from zodiac inner edge to glyph position
+    // Connector line from the dot to the label
     // (only drawn when the display longitude differs from actual).
-    final glyphPos = _lonToOffset(center, rGlyph, pos.displayLongitude);
-    final lineEnd = _lonToOffset(center, rBodyLine, pos.displayLongitude);
-
-    if ((pos.displayLongitude - pos.longitude).abs() > 2) {
+    final tickOuter = _lonToOffset(center, rBodyLine, displayLongitude);
+    if ((displayLongitude - pos.longitude).abs() > 2) {
       final linePaint = Paint()
-        ..color = def.color.withOpacity(0.4)
+        ..color = color.withOpacity(0.4)
         ..strokeWidth = 0.7;
-      canvas.drawLine(dotPos, lineEnd, linePaint);
+      canvas.drawLine(dotPos, tickOuter, linePaint);
     }
 
     // Tick mark at display longitude on the body line circle.
     final tickPaint = Paint()
-      ..color = def.color.withOpacity(0.7)
+      ..color = color.withOpacity(0.7)
       ..strokeWidth = 1.0;
-    final tickOuter = _lonToOffset(center, rBodyLine, pos.displayLongitude);
-    final tickInner =
-        _lonToOffset(center, rBodyLine - 5, pos.displayLongitude);
+    final tickInner = _lonToOffset(center, rBodyLine - 5, displayLongitude);
     canvas.drawLine(tickOuter, tickInner, tickPaint);
 
-    // Glyph (with retrograde suffix).
-    final glyph =
-        pos.isRetrograde ? '${def.glyph}R' : def.glyph;
-    _drawCenteredText(
-      canvas,
-      glyphPos,
-      glyph,
-      TextStyle(
-        color: def.color,
-        fontSize: def.glyph.length == 1 ? 12.0 : 9.0,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-
-    // Degree-within-sign label below the glyph.
-    final degStr =
-        '${pos.degreeInSign}°${pos.minuteInDegree.toString().padLeft(2, '0')}\'';
-    _drawCenteredText(
-      canvas,
-      glyphPos.translate(0, 13),
-      degStr,
-      const TextStyle(color: Color(0xFF8899AA), fontSize: 7.5),
-    );
+    label.paint(canvas, _lonToOffset(center, rGlyph, displayLongitude));
   }
 
   // ── Text helper ───────────────────────────────────────────────────────
 
   void _drawCenteredText(Canvas canvas, Offset center, String text,
       TextStyle style) {
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    final tp = _layoutText(text, style);
     tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
   }
 
   @override
   bool shouldRepaint(WheelPainter oldDelegate) =>
       oldDelegate.chartState != chartState;
+}
+
+TextPainter _layoutText(String text, TextStyle style) => TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+/// A body's glyph (with retrograde suffix) and, below it, its degree within
+/// the sign.
+class _BodyLabel {
+  final TextPainter _glyph;
+  final TextPainter _degree;
+  final Offset _degreeCenter;
+
+  _BodyLabel._(this._glyph, this._degree, this._degreeCenter);
+
+  factory _BodyLabel(BodyPosition pos, double scale) {
+    final def = kBodyById[pos.bodyId]!;
+    return _BodyLabel._(
+      _layoutText(
+          pos.isRetrograde ? '${def.glyph}R' : def.glyph,
+          TextStyle(
+            color: def.color,
+            fontSize: (def.glyph.length == 1 ? 12.0 : 9.0) * scale,
+            fontWeight: FontWeight.w600,
+          )),
+      _layoutText(
+          '${pos.degreeInSign}°'
+          '${pos.minuteInDegree.toString().padLeft(2, '0')}\'',
+          TextStyle(color: const Color(0xFF8899AA), fontSize: 7.5 * scale)),
+      Offset(0, 13 * scale),
+    );
+  }
+
+  /// Bounds relative to the centre of the glyph, with a little side margin.
+  Rect get bounds => Rect.fromCenter(
+          center: Offset.zero, width: _glyph.width, height: _glyph.height)
+      .expandToInclude(Rect.fromCenter(
+          center: _degreeCenter,
+          width: _degree.width + 3,
+          height: _degree.height));
+
+  void paint(Canvas canvas, Offset at) {
+    _glyph.paint(canvas, at - _glyph.size.center(Offset.zero));
+    _degree.paint(
+        canvas, at + _degreeCenter - _degree.size.center(Offset.zero));
+  }
 }

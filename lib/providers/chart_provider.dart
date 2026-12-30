@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -165,10 +163,8 @@ class ChartNotifier extends StateNotifier<ChartState> {
       final positions = _ephemeris
           .computeAll(state.utcTime, state.enabledBodyIds);
 
-      final fanned = _applyFanOut(positions);
-
-      final ids = fanned.map((p) => p.bodyId).toList();
-      final lons = fanned.map((p) => p.longitude).toList();
+      final ids = positions.map((p) => p.bodyId).toList();
+      final lons = positions.map((p) => p.longitude).toList();
       final aspects = computeAspects(lons, ids);
 
       final lat = state.place.latitude, lon = state.place.longitude;
@@ -177,85 +173,12 @@ class ChartNotifier extends StateNotifier<ChartState> {
           : _ephemeris.computeHouses(state.utcTime, lat, lon);
 
       state = state.copyWith(
-        positions: fanned,
+        positions: positions,
         aspects: aspects,
         houses: () => houses,
         isComputing: false,
       );
     });
-  }
-
-  // ── Fan-out collision avoidance ────────────────────────────────────
-
-  static const double _minSeparationDeg = 8.0;
-
-  List<BodyPosition> _applyFanOut(List<BodyPosition> positions) {
-    if (positions.length <= 1) return positions;
-
-    // Sort by longitude, keeping the original objects paired with indices.
-    final indexed = positions
-        .asMap()
-        .entries
-        .toList()
-      ..sort((a, b) => a.value.longitude.compareTo(b.value.longitude));
-
-    // Group into clusters where adjacent bodies are within _minSeparationDeg.
-    final clusters = <List<MapEntry<int, BodyPosition>>>[];
-    var current = [indexed.first];
-
-    for (int i = 1; i < indexed.length; i++) {
-      final gap =
-          indexed[i].value.longitude - indexed[i - 1].value.longitude;
-      // Also handle wrap-around at 360°.
-      if (gap < _minSeparationDeg) {
-        current.add(indexed[i]);
-      } else {
-        clusters.add(current);
-        current = [indexed[i]];
-      }
-    }
-    clusters.add(current);
-
-    // Check for a wrap-around cluster spanning 0°/360°.
-    if (clusters.length >= 2) {
-      final first = clusters.first.first.value.longitude;
-      final last = clusters.last.last.value.longitude;
-      if ((360.0 - last + first) < _minSeparationDeg) {
-        // Merge last cluster into first.
-        clusters.first.insertAll(0, clusters.removeLast());
-      }
-    }
-
-    // Build display-longitude map.
-    final displayLon = <int, double>{};
-    for (final cluster in clusters) {
-      if (cluster.length == 1) {
-        displayLon[cluster.first.key] = cluster.first.value.longitude;
-      } else {
-        // Measure from the first body so a cluster spanning 0° Aries
-        // averages to a point inside it, not on the far side of the wheel.
-        final first = cluster.first.value.longitude;
-        final centroid = first + cluster
-                .map((e) => (e.value.longitude - first) % 360.0)
-                .reduce((a, b) => a + b) /
-            cluster.length;
-        final spread = math.max(
-            _minSeparationDeg * (cluster.length - 1),
-            _minSeparationDeg);
-        final half = spread / 2;
-        for (int i = 0; i < cluster.length; i++) {
-          final offset = cluster.length == 1
-              ? 0.0
-              : -half + (spread * i / (cluster.length - 1));
-          displayLon[cluster[i].key] = (centroid + offset) % 360.0;
-        }
-      }
-    }
-
-    return [
-      for (int i = 0; i < positions.length; i++)
-        positions[i].withDisplayLongitude(displayLon[i] ?? positions[i].longitude)
-    ];
   }
 }
 
