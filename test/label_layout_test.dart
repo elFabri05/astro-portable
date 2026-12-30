@@ -6,18 +6,30 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   // Roughly a glyph with its degrees, on the wheel of a phone.
-  const box = Rect.fromLTRB(-15, -8, 15, 18);
-  Offset at(double lon) =>
+  const size = Size(28, 26);
+  Offset at(double lon, Size _) =>
       Offset.fromDirection(math.pi - lon * math.pi / 180, 108);
 
-  List<double>? spread(List<double> lons) =>
-      spreadLabels(lons, List.filled(lons.length, box), at);
+  List<double>? spread(List<double> lons, [List<double> lines = const []]) =>
+      spreadLabels(lons, List.filled(lons.length, size), at, lines: lines);
 
-  void expectClear(List<double> lons) {
-    final rects = [for (final l in lons) box.shift(at(l))];
+  void expectClear(List<double> lons, [List<double> lines = const []]) {
+    final rects = [
+      for (final l in lons)
+        Rect.fromCenter(
+            center: at(l, size), width: size.width, height: size.height)
+    ];
     for (var i = 0; i < rects.length; i++) {
       for (var j = i + 1; j < rects.length; j++) {
         expect(rects[i].overlaps(rects[j]), isFalse, reason: '$lons: $i, $j');
+      }
+      // Sample each line rather than trusting the layout's own geometry.
+      for (final line in lines) {
+        for (var r = 80.0; r < 130; r += 0.5) {
+          final p = Offset.fromDirection(math.pi - line * math.pi / 180, r);
+          expect(rects[i].deflate(0.01).contains(p), isFalse,
+              reason: '$lons: $i crosses $line');
+        }
       }
     }
   }
@@ -42,6 +54,19 @@ void main() {
     expectClear(result);
     expect(result[0], inInclusiveRange(340, 358));
     expect(result[1], inInclusiveRange(2, 20));
+  });
+
+  test('labels keep clear of lines, on their own side', () {
+    for (var line = 0.0; line < 360; line += 5) {
+      final lines = [line, line + 80, line + 180, line + 260];
+      final lons = [(line - 1) % 360, (line + 1) % 360, (line + 4) % 360];
+      final result = spread(lons, lines)!;
+      expectClear(result, lines);
+      double offset(int i) => (result[i] - line + 180) % 360 - 180;
+      expect(offset(0), lessThan(0));
+      expect(offset(1), greaterThan(0));
+      expect(offset(2), greaterThan(offset(1)));
+    }
   });
 
   test('reports when the labels cannot fit', () {

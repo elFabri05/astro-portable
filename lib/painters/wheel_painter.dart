@@ -75,8 +75,7 @@ class WheelPainter extends CustomPainter {
     final rTickOuter = outerR * 0.97;
     final rZodiacOuter = outerR * 0.88;
     final rZodiacInner = outerR * 0.72;
-    final rBodyLine = outerR * 0.68;    // where the "pointer" tick sits
-    final rGlyph = outerR * 0.60;      // glyph centre radius
+    final rLabel = outerR * 0.68;      // outer edge of the body labels
     final houses = chartState.houses;
     final rHouse = outerR * 0.50;      // outer edge of the house numbers
     // Aspect circle; shrinks to make room for the house numbers.
@@ -127,7 +126,7 @@ class WheelPainter extends CustomPainter {
     }
 
     // ── Bodies ─────────────────────────────────────────────────────────
-    _drawBodies(canvas, center, rZodiacInner, rBodyLine, rGlyph);
+    _drawBodies(canvas, center, rZodiacInner, rLabel);
   }
 
   // ── Houses ────────────────────────────────────────────────────────────
@@ -278,57 +277,81 @@ class WheelPainter extends CustomPainter {
 
   // ── Bodies ────────────────────────────────────────────────────────────
 
-  void _drawBodies(Canvas canvas, Offset center, double rZodiacInner,
-      double rBodyLine, double rGlyph) {
+  void _drawBodies(
+      Canvas canvas, Offset center, double rZodiacInner, double rLabel) {
     final positions = [
       for (final p in chartState.positions)
         if (kBodyById.containsKey(p.bodyId)) p
     ];
     final longitudes = [for (final p in positions) p.longitude];
+    final houses = chartState.houses;
+    final angleLines = [
+      if (houses != null)
+        for (final lon in [houses.ascendant, houses.midheaven]) ...[
+          lon,
+          lon + 180
+        ]
+    ];
 
-    // Spread the labels so none overlap, shrinking them only when the circle
-    // is too crowded to fit them all at full size.
-    const minScale = 0.4;
-    for (var scale = 1.0;; scale -= 0.1) {
-      final labels = [for (final p in positions) _BodyLabel(p, scale)];
-      final spread = spreadLabels(longitudes, [for (final l in labels) l.bounds],
-          (lon) => _lonToOffset(center, rGlyph, lon));
-      if (spread == null && scale > minScale) continue;
-      for (var i = 0; i < positions.length; i++) {
-        _drawBody(canvas, center, positions[i], labels[i],
-            (spread ?? longitudes)[i], rZodiacInner, rBodyLine, rGlyph);
-      }
-      return;
+    // Labels touch the circle at rLabel from inside, leaving the band outside
+    // it to the connector lines.
+    Offset place(double longitude, Size size) {
+      final a = _angle(longitude);
+      final reach = (size.width * math.cos(a).abs() +
+              size.height * math.sin(a).abs()) /
+          2;
+      return Offset.fromDirection(a, rLabel - reach);
+    }
+
+    // Prefer full-size labels clear of the angle lines. When crowded, shrink
+    // them a little, then let them cross the lines, then shrink them further.
+    final attempts = [
+      if (angleLines.isNotEmpty)
+        for (final scale in [1.0, 0.9, 0.8, 0.7]) (scale, angleLines),
+      for (final scale in [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4])
+        (scale, const <double>[]),
+    ];
+    var labels = <_BodyLabel>[];
+    List<double>? spread;
+    for (final (scale, lines) in attempts) {
+      labels = [for (final p in positions) _BodyLabel(p, scale)];
+      spread = spreadLabels(longitudes, [for (final l in labels) l.size], place,
+          lines: lines);
+      if (spread != null) break;
+    }
+
+    for (var i = 0; i < positions.length; i++) {
+      final lon = (spread ?? longitudes)[i];
+      _drawConnector(canvas, center, positions[i], lon, rZodiacInner, rLabel);
+      labels[i].paint(canvas, center + place(lon, labels[i].size));
     }
   }
 
-  void _drawBody(Canvas canvas, Offset center, BodyPosition pos,
-      _BodyLabel label, double displayLongitude,
-      double rZodiacInner, double rBodyLine, double rGlyph) {
+  /// A dot at the body's actual longitude, and a line from it to the label.
+  void _drawConnector(Canvas canvas, Offset center, BodyPosition pos,
+      double labelLongitude, double rZodiacInner, double rLabel) {
     final color = kBodyById[pos.bodyId]!.color;
+    final rDot = rZodiacInner - 3;
+    final dot = _lonToOffset(center, rDot, pos.longitude);
+    canvas.drawCircle(dot, 2.5, Paint()..color = color);
 
-    // Dot at actual longitude on the inner zodiac circle boundary.
-    final dotPos = _lonToOffset(center, rZodiacInner - 3, pos.longitude);
-    canvas.drawCircle(dotPos, 2.5, Paint()..color = color);
-
-    // Connector line from the dot to the label
-    // (only drawn when the display longitude differs from actual).
-    final tickOuter = _lonToOffset(center, rBodyLine, displayLongitude);
-    if ((displayLongitude - pos.longitude).abs() > 2) {
-      final linePaint = Paint()
-        ..color = color.withOpacity(0.4)
-        ..strokeWidth = 0.7;
-      canvas.drawLine(dotPos, tickOuter, linePaint);
+    // Curves round the wheel, as a straight line would cut across the labels
+    // in between.
+    final shift = labelLongitude - pos.longitude;
+    final segments = math.max(1, shift.abs().ceil());
+    final path = Path()..moveTo(dot.dx, dot.dy);
+    for (var i = 1; i <= segments; i++) {
+      final t = i / segments;
+      final p = _lonToOffset(
+          center, rDot + (rLabel - rDot) * t, pos.longitude + shift * t);
+      path.lineTo(p.dx, p.dy);
     }
-
-    // Tick mark at display longitude on the body line circle.
-    final tickPaint = Paint()
-      ..color = color.withOpacity(0.7)
-      ..strokeWidth = 1.0;
-    final tickInner = _lonToOffset(center, rBodyLine - 5, displayLongitude);
-    canvas.drawLine(tickOuter, tickInner, tickPaint);
-
-    label.paint(canvas, _lonToOffset(center, rGlyph, displayLongitude));
+    canvas.drawPath(
+        path,
+        Paint()
+          ..color = color.withOpacity(0.7)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8);
   }
 
   // ── Text helper ───────────────────────────────────────────────────────
@@ -354,9 +377,8 @@ TextPainter _layoutText(String text, TextStyle style) => TextPainter(
 class _BodyLabel {
   final TextPainter _glyph;
   final TextPainter _degree;
-  final Offset _degreeCenter;
 
-  _BodyLabel._(this._glyph, this._degree, this._degreeCenter);
+  _BodyLabel._(this._glyph, this._degree);
 
   factory _BodyLabel(BodyPosition pos, double scale) {
     final def = kBodyById[pos.bodyId]!;
@@ -372,21 +394,17 @@ class _BodyLabel {
           '${pos.degreeInSign}°'
           '${pos.minuteInDegree.toString().padLeft(2, '0')}\'',
           TextStyle(color: const Color(0xFF8899AA), fontSize: 7.5 * scale)),
-      Offset(0, 13 * scale),
     );
   }
 
-  /// Bounds relative to the centre of the glyph, with a little side margin.
-  Rect get bounds => Rect.fromCenter(
-          center: Offset.zero, width: _glyph.width, height: _glyph.height)
-      .expandToInclude(Rect.fromCenter(
-          center: _degreeCenter,
-          width: _degree.width + 3,
-          height: _degree.height));
+  /// Includes a little side margin.
+  Size get size => Size(math.max(_glyph.width, _degree.width) + 3,
+      _glyph.height + _degree.height);
 
-  void paint(Canvas canvas, Offset at) {
-    _glyph.paint(canvas, at - _glyph.size.center(Offset.zero));
+  void paint(Canvas canvas, Offset center) {
+    final top = center.dy - size.height / 2;
+    _glyph.paint(canvas, Offset(center.dx - _glyph.width / 2, top));
     _degree.paint(
-        canvas, at + _degreeCenter - _degree.size.center(Offset.zero));
+        canvas, Offset(center.dx - _degree.width / 2, top + _glyph.height));
   }
 }
