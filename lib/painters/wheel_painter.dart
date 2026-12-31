@@ -77,9 +77,9 @@ class WheelPainter extends CustomPainter {
     final rZodiacInner = outerR * 0.72;
     final rLabel = outerR * 0.68;      // outer edge of the body labels
     final houses = chartState.houses;
-    final rHouse = outerR * 0.50;      // outer edge of the house numbers
+    final rHouse = outerR * 0.46;      // outer edge of the house numbers
     // Aspect circle; shrinks to make room for the house numbers.
-    final rAspect = outerR * (houses == null ? 0.48 : 0.43);
+    final rAspect = outerR * (houses == null ? 0.46 : 0.39);
 
     // ── Background ─────────────────────────────────────────────────────
     final bgPaint = Paint()..color = const Color(0xFF0D1B2A);
@@ -295,12 +295,16 @@ class WheelPainter extends CustomPainter {
 
     // Labels touch the circle at rLabel from inside, leaving the band outside
     // it to the connector lines.
-    Offset place(double longitude, Size size) {
+    Rect boxOf(_BodyLabel label, double longitude) {
       final a = _angle(longitude);
+      final size = label.sizeAt(a);
       final reach = (size.width * math.cos(a).abs() +
               size.height * math.sin(a).abs()) /
           2;
-      return Offset.fromDirection(a, rLabel - reach);
+      return Rect.fromCenter(
+          center: Offset.fromDirection(a, rLabel - reach),
+          width: size.width,
+          height: size.height);
     }
 
     // Prefer full-size labels clear of the angle lines. When crowded, shrink
@@ -312,18 +316,19 @@ class WheelPainter extends CustomPainter {
         (scale, const <double>[]),
     ];
     var labels = <_BodyLabel>[];
-    List<double>? spread;
+    List<double>? placed;
     for (final (scale, lines) in attempts) {
       labels = [for (final p in positions) _BodyLabel(p, scale)];
-      spread = spreadLabels(longitudes, [for (final l in labels) l.size], place,
+      placed = placeLabels(longitudes, (i, lon) => boxOf(labels[i], lon),
           lines: lines);
-      if (spread != null) break;
+      if (placed != null) break;
     }
 
     for (var i = 0; i < positions.length; i++) {
-      final lon = (spread ?? longitudes)[i];
+      final lon = (placed ?? longitudes)[i];
       _drawConnector(canvas, center, positions[i], lon, rZodiacInner, rLabel);
-      labels[i].paint(canvas, center + place(lon, labels[i].size));
+      labels[i].paint(
+          canvas, boxOf(labels[i], lon).shift(center), _angle(lon));
     }
   }
 
@@ -372,13 +377,26 @@ TextPainter _layoutText(String text, TextStyle style) => TextPainter(
       textDirection: TextDirection.ltr,
     )..layout();
 
-/// A body's glyph (with retrograde suffix) and, below it, its degree within
-/// the sign.
+/// A body's glyph (with retrograde suffix) and its degree within the sign.
+///
+/// The degree goes beside the glyph on the sides of the wheel, where labels
+/// follow each other vertically, and below it near the top and bottom, where
+/// they follow each other horizontally. Either way they need little room along
+/// the wheel, and so can stay close to their bodies.
 class _BodyLabel {
   final TextPainter _glyph;
   final TextPainter _degree;
+  final Size _beside;
+  final Size _below;
 
-  _BodyLabel._(this._glyph, this._degree);
+  static const _gap = 2.0;
+  static const _margin = 2.0;
+
+  _BodyLabel._(this._glyph, this._degree)
+      : _beside = Size(_glyph.width + _gap + _degree.width + _margin,
+            math.max(_glyph.height, _degree.height)),
+        _below = Size(math.max(_glyph.width, _degree.width) + _margin,
+            _glyph.height + _degree.height);
 
   factory _BodyLabel(BodyPosition pos, double scale) {
     final def = kBodyById[pos.bodyId]!;
@@ -397,14 +415,24 @@ class _BodyLabel {
     );
   }
 
-  /// Includes a little side margin.
-  Size get size => Size(math.max(_glyph.width, _degree.width) + 3,
-      _glyph.height + _degree.height);
+  /// Whether the degree goes beside the glyph at a canvas angle: anywhere but
+  /// within about 25° of the top and bottom.
+  static bool _isBeside(double angle) => math.cos(angle).abs() > 0.42;
 
-  void paint(Canvas canvas, Offset center) {
-    final top = center.dy - size.height / 2;
-    _glyph.paint(canvas, Offset(center.dx - _glyph.width / 2, top));
-    _degree.paint(
-        canvas, Offset(center.dx - _degree.width / 2, top + _glyph.height));
+  Size sizeAt(double angle) => _isBeside(angle) ? _beside : _below;
+
+  void paint(Canvas canvas, Rect box, double angle) {
+    if (_isBeside(angle)) {
+      final left = box.left + _margin / 2;
+      final middle = box.center.dy;
+      _glyph.paint(canvas, Offset(left, middle - _glyph.height / 2));
+      _degree.paint(canvas,
+          Offset(left + _glyph.width + _gap, middle - _degree.height / 2));
+    } else {
+      final middle = box.center.dx;
+      _glyph.paint(canvas, Offset(middle - _glyph.width / 2, box.top));
+      _degree.paint(canvas,
+          Offset(middle - _degree.width / 2, box.top + _glyph.height));
+    }
   }
 }

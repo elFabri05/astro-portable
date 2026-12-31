@@ -7,18 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   // Roughly a glyph with its degrees, on the wheel of a phone.
   const size = Size(28, 26);
-  Offset at(double lon, Size _) =>
-      Offset.fromDirection(math.pi - lon * math.pi / 180, 108);
+  Rect boxAt(double lon) => Rect.fromCenter(
+      center: Offset.fromDirection(math.pi - lon * math.pi / 180, 108),
+      width: size.width,
+      height: size.height);
 
   List<double>? spread(List<double> lons, [List<double> lines = const []]) =>
-      spreadLabels(lons, List.filled(lons.length, size), at, lines: lines);
+      placeLabels(lons, (_, lon) => boxAt(lon), lines: lines);
 
   void expectClear(List<double> lons, [List<double> lines = const []]) {
-    final rects = [
-      for (final l in lons)
-        Rect.fromCenter(
-            center: at(l, size), width: size.width, height: size.height)
-    ];
+    final rects = [for (final l in lons) boxAt(l)];
     for (var i = 0; i < rects.length; i++) {
       for (var j = i + 1; j < rects.length; j++) {
         expect(rects[i].overlaps(rects[j]), isFalse, reason: '$lons: $i, $j');
@@ -66,6 +64,23 @@ void main() {
       expect(offset(0), lessThan(0));
       expect(offset(1), greaterThan(0));
       expect(offset(2), greaterThan(offset(1)));
+    }
+  });
+
+  test('a group shares the shift evenly, and does not move others', () {
+    for (var lon = 0.0; lon < 360; lon += 15) {
+      final result = spread([lon, lon + 1, lon + 2, lon + 120])!;
+      expectClear(result);
+      expect(result[1], closeTo(lon + 1, 3));
+      expect(result[3], lon + 120);
+    }
+  });
+
+  test('labels are no further apart than they need to be', () {
+    for (var lon = 0.0; lon < 360; lon += 15) {
+      final result = spread([lon, lon + 1])!;
+      // One candidate place closer and they would overlap.
+      expect(boxAt(result[0] + 0.5).overlaps(boxAt(result[1])), isTrue);
     }
   });
 
