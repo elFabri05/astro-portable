@@ -77,9 +77,9 @@ class WheelPainter extends CustomPainter {
     final rZodiacInner = outerR * 0.72;
     final rLabel = outerR * 0.68;      // outer edge of the body labels
     final houses = chartState.houses;
-    final rHouse = outerR * 0.46;      // outer edge of the house numbers
+    final rHouse = outerR * 0.42;      // outer edge of the house numbers
     // Aspect circle; shrinks to make room for the house numbers.
-    final rAspect = outerR * (houses == null ? 0.46 : 0.39);
+    final rAspect = outerR * (houses == null ? 0.42 : 0.35);
 
     // ── Background ─────────────────────────────────────────────────────
     final bgPaint = Paint()..color = const Color(0xFF0D1B2A);
@@ -294,15 +294,18 @@ class WheelPainter extends CustomPainter {
     ];
 
     // Labels touch the circle at rLabel from inside, leaving the band outside
-    // it to the connector lines.
-    Rect boxOf(_BodyLabel label, double longitude) {
+    // it to the connector lines. Near the top and bottom, where labels need the
+    // most room along the wheel, there is a second row further in.
+    Rect? boxOf(_BodyLabel label, double longitude, int row) {
       final a = _angle(longitude);
+      if (row > 0 && _BodyLabel.isBeside(a)) return null;
       final size = label.sizeAt(a);
       final reach = (size.width * math.cos(a).abs() +
               size.height * math.sin(a).abs()) /
           2;
       return Rect.fromCenter(
-          center: Offset.fromDirection(a, rLabel - reach),
+          center: Offset.fromDirection(
+              a, rLabel - row * label.rowDepth - reach),
           width: size.width,
           height: size.height);
     }
@@ -316,25 +319,30 @@ class WheelPainter extends CustomPainter {
         (scale, const <double>[]),
     ];
     var labels = <_BodyLabel>[];
-    List<double>? placed;
+    List<LabelPlace>? placed;
     for (final (scale, lines) in attempts) {
       labels = [for (final p in positions) _BodyLabel(p, scale)];
-      placed = placeLabels(longitudes, (i, lon) => boxOf(labels[i], lon),
-          lines: lines);
+      placed = placeLabels(
+          longitudes, (i, lon, row) => boxOf(labels[i], lon, row),
+          rows: 2, lines: lines);
       if (placed != null) break;
     }
 
     for (var i = 0; i < positions.length; i++) {
-      final lon = (placed ?? longitudes)[i];
-      _drawConnector(canvas, center, positions[i], lon, rZodiacInner, rLabel);
-      labels[i].paint(
-          canvas, boxOf(labels[i], lon).shift(center), _angle(lon));
+      final (:longitude, :row) =
+          placed?[i] ?? (longitude: longitudes[i], row: 0);
+      _drawConnector(canvas, center, positions[i], longitude, rZodiacInner,
+          rLabel, row * labels[i].rowDepth);
+      labels[i].paint(canvas, boxOf(labels[i], longitude, row)!.shift(center),
+          _angle(longitude));
     }
   }
 
-  /// A dot at the body's actual longitude, and a line from it to the label.
+  /// A dot at the body's actual longitude, and a line from it to the label,
+  /// which is [depth] further in than [rLabel].
   void _drawConnector(Canvas canvas, Offset center, BodyPosition pos,
-      double labelLongitude, double rZodiacInner, double rLabel) {
+      double labelLongitude, double rZodiacInner, double rLabel,
+      double depth) {
     final color = kBodyById[pos.bodyId]!.color;
     final rDot = rZodiacInner - 3;
     final dot = _lonToOffset(center, rDot, pos.longitude);
@@ -350,6 +358,10 @@ class WheelPainter extends CustomPainter {
       final p = _lonToOffset(
           center, rDot + (rLabel - rDot) * t, pos.longitude + shift * t);
       path.lineTo(p.dx, p.dy);
+    }
+    if (depth > 0) {
+      final end = _lonToOffset(center, rLabel - depth, labelLongitude);
+      path.lineTo(end.dx, end.dy);
     }
     canvas.drawPath(
         path,
@@ -391,12 +403,13 @@ class _BodyLabel {
 
   static const _gap = 2.0;
   static const _margin = 2.0;
+  static const _tuck = 2.0; // blank space shared by a glyph and its degree
 
   _BodyLabel._(this._glyph, this._degree)
       : _beside = Size(_glyph.width + _gap + _degree.width + _margin,
             math.max(_glyph.height, _degree.height)),
         _below = Size(math.max(_glyph.width, _degree.width) + _margin,
-            _glyph.height + _degree.height);
+            _glyph.height + _degree.height - _tuck);
 
   factory _BodyLabel(BodyPosition pos, double scale) {
     final def = kBodyById[pos.bodyId]!;
@@ -417,12 +430,16 @@ class _BodyLabel {
 
   /// Whether the degree goes beside the glyph at a canvas angle: anywhere but
   /// within about 25° of the top and bottom.
-  static bool _isBeside(double angle) => math.cos(angle).abs() > 0.42;
+  static bool isBeside(double angle) => math.cos(angle).abs() > 0.42;
 
-  Size sizeAt(double angle) => _isBeside(angle) ? _beside : _below;
+  /// How much further in each row is than the one outside it. The extra room
+  /// is for the curve of the wheel, as labels stay upright.
+  double get rowDepth => _below.height + 5;
+
+  Size sizeAt(double angle) => isBeside(angle) ? _beside : _below;
 
   void paint(Canvas canvas, Rect box, double angle) {
-    if (_isBeside(angle)) {
+    if (isBeside(angle)) {
       final left = box.left + _margin / 2;
       final middle = box.center.dy;
       _glyph.paint(canvas, Offset(left, middle - _glyph.height / 2));
@@ -432,7 +449,7 @@ class _BodyLabel {
       final middle = box.center.dx;
       _glyph.paint(canvas, Offset(middle - _glyph.width / 2, box.top));
       _degree.paint(canvas,
-          Offset(middle - _degree.width / 2, box.top + _glyph.height));
+          Offset(middle - _degree.width / 2, box.bottom - _degree.height));
     }
   }
 }

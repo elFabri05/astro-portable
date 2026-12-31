@@ -13,7 +13,9 @@ void main() {
       height: size.height);
 
   List<double>? spread(List<double> lons, [List<double> lines = const []]) =>
-      placeLabels(lons, (_, lon) => boxAt(lon), lines: lines);
+      placeLabels(lons, (_, lon, __) => boxAt(lon), lines: lines)
+          ?.map((place) => place.longitude)
+          .toList();
 
   void expectClear(List<double> lons, [List<double> lines = const []]) {
     final rects = [for (final l in lons) boxAt(l)];
@@ -81,6 +83,39 @@ void main() {
       final result = spread([lon, lon + 1])!;
       // One candidate place closer and they would overlap.
       expect(boxAt(result[0] + 0.5).overlaps(boxAt(result[1])), isTrue);
+    }
+  });
+
+  test('a second row keeps a group closer, clear of its connectors', () {
+    Rect inRow(double lon, int row) {
+      final direction = Offset.fromDirection(math.pi - lon * math.pi / 180);
+      return boxAt(lon).shift(direction * (-32.0 * row));
+    }
+
+    double furthest(List<double> lons, List<double> at) => [
+          for (var i = 0; i < lons.length; i++) (at[i] - lons[i]).abs()
+        ].reduce(math.max);
+
+    // Around the bottom of the wheel, at 90°.
+    final lons = [80.0, 83.0, 86.0, 89.0, 92.0, 95.0];
+    final places =
+        placeLabels(lons, (_, lon, row) => inRow(lon, row), rows: 2)!;
+    expect(places.map((p) => p.row).toSet(), {0, 1});
+    expect(furthest(lons, [for (final p in places) p.longitude]),
+        lessThan(furthest(lons, spread(lons)!)));
+
+    final rects = [for (final p in places) inRow(p.longitude, p.row)];
+    for (var i = 0; i < rects.length; i++) {
+      for (var j = 0; j < rects.length; j++) {
+        if (i == j) continue;
+        expect(rects[i].overlaps(rects[j]), isFalse, reason: '$i, $j');
+        if (places[i].row == 0) continue;
+        for (var r = 95.0; r < 125; r += 0.5) {
+          final p = Offset.fromDirection(
+              math.pi - places[i].longitude * math.pi / 180, r);
+          expect(rects[j].contains(p), isFalse, reason: '$i crosses $j');
+        }
+      }
     }
   });
 
